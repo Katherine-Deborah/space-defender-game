@@ -17,7 +17,7 @@ A 3D spaceship survival game built with Three.js. Pilot your spaceship through a
 
 ## 🚀 Play Now
 
-[**Play the Game**](https://space-defender-game.vercel.app/) (replace with your GitHub Pages URL)
+[**Play the Game**](https://space-defender-game.vercel.app/) 
 
 ## 💻 Setup
 
