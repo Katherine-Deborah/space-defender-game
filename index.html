@@ -7,13 +7,20 @@
     <title>Spaceship Game</title>
     <style>
         #world {
-            position: absolute;
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            background: linear-gradient(to bottom, #000428, #004e92);
-        }
-        
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: linear-gradient(to bottom, #000428, #004e92);
+    margin: 0;
+    padding: 0;
+}
+body, html {
+    margin: 0;
+    padding: 0;
+}
         #gameUI {
             position: absolute;
             top: 20px;
@@ -540,15 +547,17 @@ function checkCollision(obj1, obj2, radius1, radius2) {
 function updateSpaceship() {
     if (gameState.isGameOver) return;
     
-    var targetX = normalize(mousePos.x, -.75, .75, -100, 100);
-    var targetY = normalize(mousePos.y, -.75, .75, 25, 175);
-    
-    // Prevent spaceship from going into the moon (below y = 50)
-    targetY = Math.max(targetY, 50);
-    
-    spaceship.mesh.position.y += (targetY - spaceship.mesh.position.y) * 0.1;
-    spaceship.mesh.rotation.z = (targetY - spaceship.mesh.position.y) * 0.0128;
-    spaceship.mesh.rotation.x = (spaceship.mesh.position.y - targetY) * 0.0064;
+    var targetX = normalize(mousePos.x, -.75, .75, -150, 150);
+var targetY = normalize(mousePos.y, -.75, .75, 25, 175);
+
+// Prevent spaceship from going into the moon (below y = 25)
+targetY = Math.max(targetY, 65);
+
+spaceship.mesh.position.x += (targetX - spaceship.mesh.position.x) * 0.1;
+spaceship.mesh.position.y += (targetY - spaceship.mesh.position.y) * 0.1;
+spaceship.mesh.rotation.z = (targetY - spaceship.mesh.position.y) * 0.0128;
+spaceship.mesh.rotation.x = (spaceship.mesh.position.y - targetY) * 0.0064;
+spaceship.mesh.rotation.y = (targetX - spaceship.mesh.position.x) * 0.005;
 }
 
 function updateLasers() {
