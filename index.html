@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r83/three.min.js"></script>
+    <title>Spaceship Game</title>
+    <style>
+        #world {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #000428, #004e92);
+        }
+        
+        #gameUI {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ff88;
+            font-family: 'Courier New', monospace;
+            font-size: 18px;
+            font-weight: bold;
+            z-index: 100;
+            text-shadow: 0 0 10px rgba(0,255,136,0.8), 2px 2px 4px rgba(0,0,0,0.9);
+            background: rgba(0,0,0,0.3);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid rgba(0,255,136,0.3);
+        }
+        
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-family: 'Courier New', monospace;
+            text-align: center;
+            z-index: 200;
+            background: rgba(0,0,0,0.9);
+            padding: 40px;
+            border-radius: 15px;
+            border: 2px solid #ff4444;
+            display: none;
+            box-shadow: 0 0 30px rgba(255,68,68,0.5);
+        }
+        
+        #gameOver h1 {
+            color: #ff4444;
+            font-size: 48px;
+            margin-bottom: 20px;
+        }
+        
+        #gameOver button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        
+        #gameOver button:hover {
+            background: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <div id="world"></div>
+    <div id="gameUI">
+        <div>SCORE: <span id="score">0</span></div>
+        <div>LIVES: <span id="lives">3</span></div>
+        <div>LEVEL: <span id="difficulty">1</span></div>
+        <div style="margin-top: 8px; font-size: 12px; color: #88ffaa;">MOUSE:move | SPACE:shoot</div>
+    </div>
+    <div id="gameOver">
+        <h1>GAME OVER</h1>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <p style="font-size: 16px; color: #aaa;">Survival Time: <span id="survivalTime">0</span>s</p>
+        <button onclick="restartGame()">Play Again</button>
+    </div>
+    
+    <script>
+var Colors = {
+    red: 0xf25346,
+    white: 0xd8d0d1,
+    brown: 0x59332e,
+    pink: 0xF5986E,
+    brownDark: 0x23190f,
+    blue: 0x68c3c0,
+    orange: 0xff6600,
+    gray: 0x666666
+};
+
+// Game variables
+var gameState = {
+    score: 0,
+    lives: 3,
+    isGameOver: false,
+    asteroidSpawnTimer: 0,
+    asteroidSpawnDelay: 80, // faster initial spawn
+    survivalTime: 0,
+    gameStartTime: Date.now(),
+    difficultyLevel: 1,
+    maxAsteroids: 5, // start with more asteroids
+    lastShootTime: 0,
+    shootCooldown: 200 // milliseconds between shots
+};
+
+var scene, camera, fieldOfView, aspectRatio, nearPlane, farPlane, HEIGHT, WIDTH, renderer, container;
+var hemisphereLight, shadowLight, ambientLight;
+var moon, space, spaceship;
+var mousePos = {x: 0, y: 0};
+var lasers = [];
+var asteroids = [];
+
+window.addEventListener('load', init, false);
+
+function init() {
+    createScene();
+    createLights();
+    createMoon();
+    createSpace();
+    createSpaceship();
+    
+    document.addEventListener('mousemove', handleMouseMove, false);
+    document.addEventListener('keydown', handleKeyDown, false);
+    
+    updateUI();
+    loop();
+}
+
+function createScene() {
+    HEIGHT = window.innerHeight;
+    WIDTH = window.innerWidth;
+    
+    scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0xf7d9aa, 100, 950);
+    
+    aspectRatio = WIDTH / HEIGHT;
+    fieldOfView = 60;
+    nearPlane = 1;
+    farPlane = 10000;
+    camera = new THREE.PerspectiveCamera(fieldOfView, aspectRatio, nearPlane, farPlane);
+    
+    camera.position.x = 0;
+    camera.position.z = 200;
+    camera.position.y = 100;
+    
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(WIDTH, HEIGHT);
+    renderer.shadowMap.enabled = true;
+    
+    container = document.getElementById('world');
+    container.appendChild(renderer.domElement);
+    window.addEventListener('resize', handleWindowResize, false);
+}
+
+function handleWindowResize() {
+    HEIGHT = window.innerHeight;
+    WIDTH = window.innerWidth;
+    renderer.setSize(WIDTH, HEIGHT);
+    camera.aspect = WIDTH / HEIGHT;
+    camera.updateProjectionMatrix();
+}
+
+function createLights() {
+    hemisphereLight = new THREE.HemisphereLight(0xaaaaaa, 0x000000, .9);
+    shadowLight = new THREE.DirectionalLight(0xffffff, .9);
+    ambientLight = new THREE.AmbientLight(0xdc8874, .5);
+    
+    scene.add(ambientLight);
+    
+    shadowLight.position.set(150, 350, 350);
+    shadowLight.castShadow = true;
+    shadowLight.shadow.camera.left = -400;
+    shadowLight.shadow.camera.right = 400;
+    shadowLight.shadow.camera.top = 400;
+    shadowLight.shadow.camera.bottom = -400;
+    shadowLight.shadow.camera.near = 1;
+    shadowLight.shadow.camera.far = 1000;
+    shadowLight.shadow.mapSize.width = 2048;
+    shadowLight.shadow.mapSize.height = 2048;
+    
+    scene.add(hemisphereLight);
+    scene.add(shadowLight);
+}
+
+// Moon code
+Moon = function () {
+    var geom = new THREE.SphereGeometry(650, 50, 50);
+    var l = geom.vertices.length;
+    
+    this.craters = [];
+    for (var i = 0; i < l; i++) {
+        var v = geom.vertices[i];
+        this.craters.push({
+            y: v.y,
+            x: v.x,
+            z: v.z,
+            ang: Math.random() * Math.PI * 2,
+            amp: 2 + Math.random() * 5,
+            speed: 0.01 + Math.random() * 0.02
+        });
+    }
+    
+    var textureURL = "https://s3-us-west-2.amazonaws.com/s.cdpn.io/17271/lroc_color_poles_1k.jpg";
+    var textureLoader = new THREE.TextureLoader();
+    var texture = textureLoader.load(textureURL);
+    var mat = new THREE.MeshPhongMaterial({
+        color: Colors.white,
+        map: texture,
+        emissive: 0x444444,
+        shading: THREE.FlatShading
+    });
+    
+    this.mesh = new THREE.Mesh(geom, mat);
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+};
+
+Moon.prototype.moveCraters = function () {
+    var verts = this.mesh.geometry.vertices;
+    var l = verts.length;
+    
+    for (var i = 0; i < l; i++) {
+        var v = verts[i];
+        var vprops = this.craters[i];
+        
+        v.x = vprops.x + Math.cos(vprops.ang) * vprops.amp;
+        v.y = vprops.y + Math.sin(vprops.ang) * vprops.amp;
+        
+        vprops.ang += vprops.speed;
+    }
+    
+    this.mesh.geometry.verticesNeedUpdate = true;
+    this.mesh.rotation.y += 0.001;
+};
+
+function createMoon() {
+    moon = new Moon();
+    moon.mesh.position.y = -600;
+    scene.add(moon.mesh);
+}
+
+// Space/Stars code
+Star = function () {
+    this.mesh = new THREE.Object3D();
+    var geom = new THREE.TetrahedronGeometry(5, 0);
+    var mat = new THREE.MeshPhongMaterial({
+        color: 0xffd700,
+        emissive: 0xffff33,
+        shininess: 100,
+        specular: 0xffffff
+    });
+    
+    var nSpikes = 5 + Math.floor(Math.random() * 2);
+    
+    for (var i = 0; i < nSpikes; i++) {
+        var m = new THREE.Mesh(geom, mat);
+        m.position.x = 20;
+        m.position.y = 20;
+        m.position.z = 20;
+        m.rotation.x = Math.random() * Math.PI * 2;
+        m.rotation.y = Math.random() * Math.PI * 2;
+        m.rotation.z = Math.random() * Math.PI * 2;
+        
+        var s = 0.5 + Math.random() * 1.5;
+        m.scale.set(s, s, s);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        this.mesh.add(m);
+    }
+};
+
+Space = function() {
+    this.mesh = new THREE.Object3D();
+    this.nStars = 100;
+    var stepAngle = Math.PI * 2 / this.nStars;
+    
+    for (var i = 0; i < this.nStars; i++) {
+        var s = new Star();
+        var a = stepAngle * i;
+        var h = 850 + Math.random() * 200;
+        
+        s.mesh.position.y = Math.sin(a) * h;
+        s.mesh.position.x = Math.cos(a) * h;
+        s.mesh.rotation.z = a + Math.PI / 2;
+        s.mesh.position.z = -500 - Math.random() * 400;
+        
+        var size = 1 + Math.random() * 2;
+        s.mesh.scale.set(size, size, size);
+        this.mesh.add(s.mesh);
+    }
+};
+
+function createSpace() {
+    space = new Space();
+    space.mesh.position.y = -600;
+    scene.add(space.mesh);
+}
+
+// Fire effect for spaceship
+var Fire = function() {
+    this.mesh = new THREE.Object3D();
+    this.angleFire = 0;
+    
+    var fireelementGeom = new THREE.BoxGeometry(1, 80, 1);
+    var fireelementMat = new THREE.MeshLambertMaterial({color: Colors.brown});
+    var fireelement = new THREE.Mesh(fireelementGeom, fireelementMat);
+    fireelement.geometry.applyMatrix(new THREE.Matrix4().makeTranslation(0, 2, 0));
+    
+    var fire = new THREE.Object3D();
+    this.firepit = new THREE.Object3D();
+    
+    for (var i = 0; i < 50; i++) {
+        var f = fireelement.clone();
+        var col = i % 3;
+        var row = Math.floor(i / 3);
+        var startPosZ = 0;
+        var startPosX = 0;
+        f.position.set(startPosX + row * 1, 0, startPosZ + col * 1);
+        this.firepit.add(f);
+    }
+    fire.add(this.firepit);
+    this.mesh.add(fire);
+};
+
+Fire.prototype.updateFire = function() {
+    var fire = this.firepit.children;
+    var l = fire.length;
+    for (var i = 0; i < l; i++) {
+        var f = fire[i];
+        f.scale.y = .75 + Math.cos(this.angleFire + i / 3) * .25;
+    }
+    this.angleFire += 0.16;
+};
+
+// Spaceship
+var SpaceShip = function() {
+    this.mesh = new THREE.Object3D();
+    this.collisionRadius = 15; // For collision detection
+    
+    // Body
+    var geomBody = new THREE.CylinderGeometry(30, 30, 50, 10);
+    var matBody = new THREE.MeshPhongMaterial({color: Colors.white, shading: THREE.FlatShading});
+    var body = new THREE.Mesh(geomBody, matBody);
+    body.rotation.z = -Math.PI / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    this.mesh.add(body);
+    
+    // Window
+    var windowGeom = new THREE.CylinderGeometry(15, 15, 20, 50);
+    var windowMat = new THREE.MeshPhongMaterial({color: Colors.red, shading: THREE.FlatShading});
+    var window = new THREE.Mesh(windowGeom, windowMat);
+    window.position.set(0, 3, 30);
+    window.rotation.x = Math.PI / 2;
+    this.mesh.add(window);
+    
+    // Inner window
+    var innerwindowGeom = new THREE.SphereGeometry(16, 32, 5);
+    var innerwindowMat = new THREE.MeshPhongMaterial({
+        color: Colors.blue,
+        shininess: 100,
+        specular: 0xaaaaaa
+    });
+    var innerwindow = new THREE.Mesh(innerwindowGeom, innerwindowMat);
+    innerwindow.position.set(0, 3, 30);
+    this.mesh.add(innerwindow);
+    
+    // Wings
+    var geomSideWing = new THREE.BoxGeometry(30, 20, 5, 1, 1, 1);
+    var matSideWing = new THREE.MeshPhongMaterial({color: Colors.red, shading: THREE.FlatShading});
+    var sideWing = new THREE.Mesh(geomSideWing, matSideWing);
+    
+    geomSideWing.vertices[5].x += -10;
+    geomSideWing.vertices[1].x += -10;
+    geomSideWing.vertices[0].x += -10;
+    geomSideWing.vertices[4].x += -10;
+    
+    sideWing.position.set(-7, 30, 0);
+    sideWing.castShadow = true;
+    sideWing.receiveShadow = true;
+    this.mesh.add(sideWing);
+    
+    var geomSideWing1 = new THREE.BoxGeometry(30, 20, 5, 1, 1, 1);
+    var matSideWing1 = new THREE.MeshPhongMaterial({color: Colors.red, shading: THREE.FlatShading});
+    var sideWing1 = new THREE.Mesh(geomSideWing1, matSideWing1);
+    
+    geomSideWing1.vertices[5].x += -10;
+    geomSideWing1.vertices[1].x += -10;
+    geomSideWing1.vertices[0].x += -10;
+    geomSideWing1.vertices[4].x += -10;
+    
+    sideWing1.position.set(-15, -30, 0);
+    sideWing1.rotation.y = Math.PI;
+    sideWing1.castShadow = true;
+    sideWing1.receiveShadow = true;
+    this.mesh.add(sideWing1);
+    
+    // Front
+    var fronGeom = new THREE.ConeGeometry(30, 40, 10);
+    var fronMat = new THREE.MeshPhongMaterial({color: Colors.red, shading: THREE.FlatShading});
+    var front = new THREE.Mesh(fronGeom, fronMat);
+    front.position.set(45, 0, 0);
+    front.rotation.z = -Math.PI / 2;
+    front.castShadow = true;
+    front.receiveShadow = true;
+    this.mesh.add(front);
+    
+    // Boosters
+    var geombooster1 = new THREE.CylinderGeometry(30, 15, 7, 10);
+    var matbooster1 = new THREE.MeshPhongMaterial({color: Colors.blue, shading: THREE.FlatShading});
+    var booster1 = new THREE.Mesh(geombooster1, matbooster1);
+    booster1.rotation.z = -Math.PI / 2;
+    booster1.position.set(-30, 0, 0);
+    booster1.castShadow = true;
+    booster1.receiveShadow = true;
+    this.mesh.add(booster1);
+    
+    var geombooster2 = new THREE.CylinderGeometry(15, 20, 10, 10);
+    var matbooster2 = new THREE.MeshPhongMaterial({color: Colors.blue, shading: THREE.FlatShading});
+    var booster2 = new THREE.Mesh(geombooster2, matbooster2);
+    booster2.rotation.z = -Math.PI / 2;
+    booster2.position.set(-37, 0, 0);
+    booster2.castShadow = true;
+    booster2.receiveShadow = true;
+    this.mesh.add(booster2);
+    
+    this.fire = new Fire();
+    this.fire.mesh.position.set(-40, -5, 0);
+    this.fire.mesh.rotation.z = Math.PI / 2;
+    this.mesh.add(this.fire.mesh);
+    
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+};
+
+function createSpaceship() {
+    spaceship = new SpaceShip();
+    spaceship.mesh.scale.set(.25, .25, .25);
+    spaceship.mesh.position.y = 100;
+    scene.add(spaceship.mesh);
+}
+
+// Asteroid class
+var Asteroid = function() {
+    this.mesh = new THREE.Object3D();
+    this.collisionRadius = 12; // Made smaller
+    this.speed = 1.5 + Math.random() * 2;
+    
+    var geom = new THREE.DodecahedronGeometry(8 + Math.random() * 6, 0); // Much smaller size
+    var mat = new THREE.MeshPhongMaterial({
+        color: Colors.gray,
+        shading: THREE.FlatShading
+    });
+    
+    var asteroid = new THREE.Mesh(geom, mat);
+    asteroid.castShadow = true;
+    asteroid.receiveShadow = true;
+    
+    this.mesh.add(asteroid);
+    
+    // Random rotation speeds
+    this.rotationSpeed = {
+        x: (Math.random() - 0.5) * 0.1,
+        y: (Math.random() - 0.5) * 0.1,
+        z: (Math.random() - 0.5) * 0.1
+    };
+};
+
+Asteroid.prototype.update = function() {
+    this.mesh.position.x -= this.speed;
+    this.mesh.rotation.x += this.rotationSpeed.x;
+    this.mesh.rotation.y += this.rotationSpeed.y;
+    this.mesh.rotation.z += this.rotationSpeed.z;
+};
+
+function createAsteroid() {
+    var asteroid = new Asteroid();
+    asteroid.mesh.position.x = 400;
+    asteroid.mesh.position.y = 50 + Math.random() * 150;
+    asteroid.mesh.position.z = -100 + Math.random() * 200;
+    
+    scene.add(asteroid.mesh);
+    asteroids.push(asteroid);
+}
+
+// Input handling
+function handleMouseMove(event) {
+    var tx = -1 + (event.clientX / WIDTH) * 2;
+    var ty = 1 - (event.clientY / HEIGHT) * 2;
+    mousePos = {x: tx, y: ty};
+}
+
+function handleKeyDown(event) {
+    if (event.code === 'Space' && !gameState.isGameOver) {
+        event.preventDefault();
+        var currentTime = Date.now();
+        if (currentTime - gameState.lastShootTime > gameState.shootCooldown) {
+            shootLasers();
+            gameState.lastShootTime = currentTime;
+        }
+    }
+}
+
+// Laser system
+function createLaser(position, offsetX) {
+    var laserGeometry = new THREE.CylinderGeometry(0.5, 0.5, 20, 32);
+    var laserMaterial = new THREE.MeshPhongMaterial({color: Colors.white});
+    var laser = new THREE.Mesh(laserGeometry, laserMaterial);
+    
+    laser.rotation.z = Math.PI / 2;
+    laser.position.set(position.x + offsetX, position.y, position.z);
+    laser.castShadow = true;
+    laser.receiveShadow = true;
+    
+    scene.add(laser);
+    return laser;
+}
+
+function shootLasers() {
+    var laser1 = createLaser(spaceship.mesh.position, 50);
+    var laser2 = createLaser(spaceship.mesh.position, -10);
+    lasers.push(laser1, laser2);
+}
+
+// Collision detection
+function checkCollision(obj1, obj2, radius1, radius2) {
+    var distance = obj1.position.distanceTo(obj2.position);
+    return distance < (radius1 + radius2);
+}
+
+// Game logic updates
+function updateSpaceship() {
+    if (gameState.isGameOver) return;
+    
+    var targetX = normalize(mousePos.x, -.75, .75, -100, 100);
+    var targetY = normalize(mousePos.y, -.75, .75, 25, 175);
+    
+    // Prevent spaceship from going into the moon (below y = 50)
+    targetY = Math.max(targetY, 50);
+    
+    spaceship.mesh.position.y += (targetY - spaceship.mesh.position.y) * 0.1;
+    spaceship.mesh.rotation.z = (targetY - spaceship.mesh.position.y) * 0.0128;
+    spaceship.mesh.rotation.x = (spaceship.mesh.position.y - targetY) * 0.0064;
+}
+
+function updateLasers() {
+    for (var i = lasers.length - 1; i >= 0; i--) {
+        var laser = lasers[i];
+        laser.position.x += 10;
+        
+        // Check laser-asteroid collisions
+        for (var j = asteroids.length - 1; j >= 0; j--) {
+            var asteroid = asteroids[j];
+            if (checkCollision(laser, asteroid.mesh, 2, asteroid.collisionRadius)) {
+                // Remove laser and asteroid
+                scene.remove(laser);
+                scene.remove(asteroid.mesh);
+                lasers.splice(i, 1);
+                asteroids.splice(j, 1);
+                
+                gameState.score += 50; // Bonus points for destroying asteroids
+                updateUI();
+                break;
+            }
+        }
+        
+        // Remove lasers that are out of bounds
+        if (laser.position.x > 500) {
+            scene.remove(laser);
+            lasers.splice(i, 1);
+        }
+    }
+}
+
+function updateAsteroids() {
+    // Update survival time and calculate score based on milliseconds
+    if (!gameState.isGameOver) {
+        var currentTime = Date.now();
+        var survivalMs = currentTime - gameState.gameStartTime;
+        gameState.survivalTime = survivalMs;
+        
+        // Score calculation: 10 points per second survived (smooth increment)
+        var baseScore = Math.floor(survivalMs / 100); // 1 point per 100ms
+        gameState.score = baseScore;
+        
+        // Update difficulty every 5 seconds
+        var newDifficultyLevel = Math.floor(survivalMs / 5000) + 1; // Every 5 seconds
+        if (newDifficultyLevel !== gameState.difficultyLevel) {
+            gameState.difficultyLevel = newDifficultyLevel;
+            gameState.maxAsteroids = Math.min(5 + gameState.difficultyLevel * 2, 15); // Cap at 15 asteroids
+            gameState.asteroidSpawnDelay = Math.max(20, 80 - (gameState.difficultyLevel * 8)); // Much faster spawning
+        }
+        
+        updateUI();
+    }
+    
+    // Spawn new asteroids based on difficulty (multiple per cycle for intensity)
+    gameState.asteroidSpawnTimer++;
+    if (gameState.asteroidSpawnTimer >= gameState.asteroidSpawnDelay && asteroids.length < gameState.maxAsteroids) {
+        // Spawn multiple asteroids at higher levels
+        var spawnsThisCycle = Math.min(gameState.difficultyLevel > 3 ? 2 : 1, gameState.maxAsteroids - asteroids.length);
+        for (var s = 0; s < spawnsThisCycle; s++) {
+            createAsteroid();
+        }
+        gameState.asteroidSpawnTimer = 0;
+    }
+    
+    // Update existing asteroids
+    for (var i = asteroids.length - 1; i >= 0; i--) {
+        var asteroid = asteroids[i];
+        asteroid.update();
+        
+        // Check spaceship-asteroid collision
+        if (!gameState.isGameOver && checkCollision(spaceship.mesh, asteroid.mesh, spaceship.collisionRadius, asteroid.collisionRadius)) {
+            // Remove asteroid
+            scene.remove(asteroid.mesh);
+            asteroids.splice(i, 1);
+            
+            // Reduce lives
+            gameState.lives--;
+            updateUI();
+            
+            if (gameState.lives <= 0) {
+                gameOver();
+            }
+            continue;
+        }
+        
+        // Remove asteroids that are out of bounds
+        if (asteroid.mesh.position.x < -400) {
+            scene.remove(asteroid.mesh);
+            asteroids.splice(i, 1);
+        }
+    }
+}
+
+function updateCameraFov() {
+    camera.fov = normalize(mousePos.x, -1, 1, 40, 80);
+    camera.updateProjectionMatrix();
+}
+
+function updateUI() {
+    document.getElementById('score').textContent = gameState.score.toLocaleString();
+    document.getElementById('lives').textContent = gameState.lives;
+    document.getElementById('difficulty').textContent = gameState.difficultyLevel;
+}
+
+function gameOver() {
+    gameState.isGameOver = true;
+    document.getElementById('finalScore').textContent = gameState.score.toLocaleString();
+    document.getElementById('survivalTime').textContent = (gameState.survivalTime / 1000).toFixed(1);
+    document.getElementById('gameOver').style.display = 'block';
+}
+
+function restartGame() {
+    // Reset game state
+    gameState.score = 0;
+    gameState.lives = 3;
+    gameState.isGameOver = false;
+    gameState.asteroidSpawnTimer = 0;
+    gameState.asteroidSpawnDelay = 80;
+    gameState.survivalTime = 0;
+    gameState.gameStartTime = Date.now();
+    gameState.difficultyLevel = 1;
+    gameState.maxAsteroids = 5;
+    gameState.lastShootTime = 0;
+    
+    // Clear asteroids and lasers
+    for (var i = 0; i < asteroids.length; i++) {
+        scene.remove(asteroids[i].mesh);
+    }
+    for (var i = 0; i < lasers.length; i++) {
+        scene.remove(lasers[i]);
+    }
+    asteroids = [];
+    lasers = [];
+    
+    // Reset spaceship position
+    spaceship.mesh.position.y = 100;
+    spaceship.mesh.rotation.z = 0;
+    spaceship.mesh.rotation.x = 0;
+    
+    // Hide game over screen
+    document.getElementById('gameOver').style.display = 'none';
+    
+    updateUI();
+}
+
+function normalize(v, vmin, vmax, tmin, tmax) {
+    var nv = Math.max(Math.min(v, vmax), vmin);
+    var dv = vmax - vmin;
+    var pc = (nv - vmin) / dv;
+    var dt = tmax - tmin;
+    return tmin + (pc * dt);
+}
+
+function loop() {
+    if (!gameState.isGameOver) {
+        moon.moveCraters();
+        updateLasers();
+        updateAsteroids();
+        space.mesh.rotation.z += 0.001;
+        spaceship.fire.updateFire();
+        updateSpaceship();
+        updateCameraFov();
+    }
+    
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
+}
+    </script>
+</body>
+</html>
